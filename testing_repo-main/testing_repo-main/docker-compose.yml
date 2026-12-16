@@ -1,4 +1,5 @@
 services:
+
   cassandra:
     image: cassandra:5.0
     container_name: cassandra
@@ -39,7 +40,8 @@ services:
       - -e
       - >-
         CREATE KEYSPACE IF NOT EXISTS cql_pratice WITH replication = {'class':'SimpleStrategy','replication_factor':1};
-        CREATE TABLE IF NOT EXISTS cql_pratice.events (id uuid PRIMARY KEY, venue text, artistid text, name text, description text, seats list<text>) WITH cdc = true;
+        CREATE TABLE IF NOT EXISTS cql_pratice.events (id uuid PRIMARY KEY, venue text, artistid text, name text, description text, seats list<text>, location text, eventdate text) WITH cdc = true;
+
   kafka:
     image: apache/kafka:4.1.2
     container_name: kafka
@@ -132,6 +134,40 @@ services:
       timeout: 10s
       retries: 20
 
+  es-init:
+    image: curlimages/curl:8.10.1
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        curl -sf -X PUT http://elasticsearch:9200/_index_template/events-template \
+          -H 'Content-Type: application/json' -d '{
+          "index_patterns": ["events"],
+          "template": {
+            "settings": {
+              "number_of_shards": 1,
+              "number_of_replicas": 0,
+              "analysis": { "normalizer": { "lowercase_normalizer": { "type": "custom", "filter": ["lowercase"] } } }
+            },
+            "mappings": {
+              "properties": {
+                "id": { "type": "keyword" },
+                "name": { "type": "text" },
+                "description": { "type": "text" },
+                "venue": { "type": "text", "fields": { "keyword": { "type": "keyword" } } },
+                "location": { "type": "keyword", "normalizer": "lowercase_normalizer" },
+                "eventDate": { "type": "date", "format": "yyyy-MM-dd" },
+                "artistId": { "type": "keyword" },
+                "seats": { "type": "keyword" }
+              }
+            }
+          }
+        }'
+
   logstash:
     image: docker.elastic.co/logstash/logstash:${ELASTIC_VERSION:-9.5.6}
     container_name: logstash
@@ -140,6 +176,8 @@ services:
         condition: service_healthy
       elasticsearch:
         condition: service_healthy
+      es-init:
+        condition: service_completed_successfully
     environment:
       LS_JAVA_OPTS: -Xms512m -Xmx512m
       XPACK_MONITORING_ENABLED: "false"

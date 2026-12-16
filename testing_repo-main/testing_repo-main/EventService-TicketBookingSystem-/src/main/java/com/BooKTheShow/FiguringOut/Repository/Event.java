@@ -28,4 +28,7 @@ public class Event {
     private String description;
 
     private List<String> seats;
+    private String location;
+
+    private String eventDate;
 }
